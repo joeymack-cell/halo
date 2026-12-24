@@ -13,7 +13,7 @@ const DEFAULTS = {
   displayId: null,             // Which monitor it sees and controls. null = primary.
   shotLongEdge: 1920,          // Screenshots are scaled so their long edge is at most this.
   micMode: 'open',             // 'open' (always listening) | 'push' (hotkey, stops when you stop talking) | 'off'.
-  wakeWords: ['claude'],       // Extra names that count as addressing it in open-mic mode.
+  wakeWords: [],       // Extra names that count as addressing it in open-mic mode.
   commandsNeedNoWakeWord: true, // Open mic: instructions and screen questions count as spoken to it.
   openMicThreshold: 3,         // Open mic: evidence needed to act. Lower = more eager, higher = stricter.
   alwaysWords: [],             // Open mic: words that push a sentence toward being for the assistant.
@@ -60,6 +60,8 @@ function load() {
   try { saved = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch {}
   // Earlier versions saved 'sonnet' as the model without it being chosen; move those to Opus 5.6 once.
   if (saved.modelDefault !== DEFAULTS.modelDefault) { delete saved.ccModel; delete saved.apiModel; saved.modelDefault = DEFAULTS.modelDefault; }
+  // "Claude" used to be a second name for Halo, which made "open up Claude" sound like calling it.
+  if (Array.isArray(saved.wakeWords) && saved.wakeWords.length === 1 && saved.wakeWords[0] === 'claude') delete saved.wakeWords;
   // Timings saved by an earlier version were much shorter and meant something else; use the new ones.
   if (saved.voiceTiming !== DEFAULTS.voiceTiming) { delete saved.pauseMs; delete saved.joinPauseMs; delete saved.trailingPauseMs; saved.voiceTiming = DEFAULTS.voiceTiming; }
   cache = { ...DEFAULTS, ...saved, hotkeys: { ...DEFAULTS.hotkeys, ...(saved.hotkeys || {}) } };

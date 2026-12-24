@@ -8,13 +8,14 @@
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const LEAD = "(?:(?:ok(?:ay)?|alright|all right|now|and|then|so|also|next|please|just|hey|um+|uh+|well)[,\\s]+)*";
 
-const VERBS = 'open|close|click|double[- ]click|right[- ]click|tap|press|hit|type|write|enter|scroll|drag|drop|move|select|highlight|copy|paste|cut|delete|remove|erase|save|undo|redo|search|find|look up|look for|google|go to|go back|go forward|navigate|switch|show|hide|minimi[sz]e|maximi[sz]e|resize|snap|launch|start|run|quit|exit|kill|play|pause|resume|skip|mute|unmute|turn|set|change|adjust|rename|create|make|add|insert|new|draw|circle|point|mark|underline|read|summari[sz]e|explain|describe|translate|zoom|refresh|reload|download|upload|install|uninstall|update|check|fix|help|continue|keep going|try again|retry|clear|send|reply|forward|fill|sort|filter|tell me|give me|take a|take me|pull up|bring up|walk me|teach me|remind me|log ?in|sign ?in|log ?out|sign ?out|book|order|buy|schedule|cancel|stop|wait|hold on|never ?mind|expand|collapse|pin|unpin|bookmark|share|export|import|print|convert|compare|count|list|calculate|format|replace|attach|record|screenshot|lock|restart|shut ?down|connect|disconnect|enable|disable|toggle|focus|dismiss|accept|decline|approve|submit';
+const VERBS = 'put|lay out|organi[sz]e|tidy|clean up|arrange|take away|take down|take off|bring|leave|keep|load|message|email|post|open|close|click|double[- ]click|right[- ]click|tap|press|hit|type|write|enter|scroll|drag|drop|move|select|highlight|copy|paste|cut|delete|remove|erase|save|undo|redo|search|find|look up|look for|google|go to|go back|go forward|navigate|switch|show|hide|minimi[sz]e|maximi[sz]e|resize|snap|launch|start|run|quit|exit|kill|play|pause|resume|skip|mute|unmute|turn|set|change|adjust|rename|create|make|add|insert|new|draw|circle|point|mark|underline|read|summari[sz]e|explain|describe|translate|zoom|refresh|reload|download|upload|install|uninstall|update|check|fix|help|continue|keep going|try again|retry|clear|send|reply|forward|fill|sort|filter|tell me|give me|take a|take me|pull up|bring up|walk me|teach me|remind me|log ?in|sign ?in|log ?out|sign ?out|book|order|buy|schedule|cancel|stop|wait|hold on|never ?mind|expand|collapse|pin|unpin|bookmark|share|export|import|print|convert|compare|count|list|calculate|format|replace|attach|record|screenshot|lock|restart|shut ?down|connect|disconnect|enable|disable|toggle|focus|dismiss|accept|decline|approve|submit';
 
 const RX = {
   command: new RegExp(`^${LEAD}(?:please\\s+)?(?:go ahead and\\s+)?(?:${VERBS})\\b`, 'i'),
   request: new RegExp(`^${LEAD}(?:(?:can|could|would|will|won't|couldn't) you|i (?:need|want) you to|i'd like you to|i need (?:help|to)|i want to|let'?s|do me a favou?r|would you mind|you (?:need to|should|can)|go ahead)\\b`, 'i'),
   screenQuestion: new RegExp(`^${LEAD}(?:where(?:'s| is| are| do| did| can)|how (?:do|can|would|should|did) (?:i|you|we)|how (?:to|come)|what(?:'s| is| are| does| did| do) (?:this|that|these|those|it|the|my|on)|what am i looking at|what happened|why (?:is|isn'?t|won'?t|can'?t|doesn'?t|did|didn'?t|does|are|aren'?t)|which (?:one|button|tab|file|setting|option)|is (?:this|that|there|it)|are (?:these|those|there)|does (?:this|that|it)|do (?:i|you|we) (?:need|have|click|press))\\b`, 'i'),
   correction: new RegExp(`^${LEAD}(?:no|not that|not there|the other|wrong|i meant|i said|actually|instead|again|one more time|go back|undo that|that'?s (?:not|wrong|right|it|good|perfect|better)|perfect|good|nice|great|yes|yeah|yep|nope|a (?:little|bit) (?:more|less|higher|lower|left|right|up|down)|more|less|higher|lower|bigger|smaller|faster|slower|up|down|left|right)\\b`, 'i'),
+  askingIt: new RegExp(`^${LEAD}(?:(?:question|quick question)[,:\\s]+)?(?:are|were|do|did|have|can|could|will|would) you\\b|^${LEAD}what (?:can|do|did|are|were|would) you\\b`, 'i'),
   stop: /^(?:stop|cancel|wait|hold on|pause|never ?mind|that'?s enough|quit it|abort)\b/i,
   yesNo: /^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|approved?|confirm|no|nope|don'?t|cancel|deny|never ?mind)\b/i,
   deictic: /\b(?:this|that|these|those|the) (?:window|tab|page|site|button|icon|menu|link|file|folder|app|program|video|image|picture|email|message|text|field|box|cell|row|column|line|error|popup|pop-up|dialog|setting|option|document|doc|sheet|slide|chart|thing here|one here)\b|\b(?:on|in) (?:my|the|this) (?:screen|desktop|taskbar|browser|window|page|monitor|display)\b|\b(?:over here|right here|up here|down here|in the corner|top (?:left|right)|bottom (?:left|right))\b/i,
@@ -46,7 +47,11 @@ function judge(raw, state, cfg) {
 
   // --- decisive ---
   const wake = wakePattern(cfg);
-  if (wake.test(text)) {
+  // The name counts when it is used to call it: at the start or end of a sentence, or after "hey".
+  // Mentioning it ("open up Claude", "that Halo project") is not calling it.
+  const nm = [cfg.name, ...(cfg.wakeWords || [])].filter(Boolean).map((n) => n.trim().split('').map(esc).join('[\\s-]?')).join('|');
+  const called = new RegExp(`(?:^|[.!?…]\\s+)(?:(?:hey|ok|okay|yo|hi|so|and|alright|all right|um+|uh+)[,\\s]+)*(?:${nm})\\b|\\b(?:hey|ok|okay|yo|hi)[,\\s]+(?:${nm})\\b|[,\\s](?:${nm})[.!?…]*$`, 'i');
+  if (called.test(text)) {
     add(10, 'said its name');
     const stripped = text.replace(new RegExp('^' + wake.source, 'i'), '').replace(new RegExp(wake.source + '$', 'i'), '').trim();
     return done(true, stripped || text);
@@ -57,9 +62,28 @@ function judge(raw, state, cfg) {
   if (ignore && ignore.test(text)) { add(-10, 'contains an ignore word'); return done(false); }
 
   // --- what the sentence looks like ---
-  const isCommand = RX.command.test(text) && words >= 2;
-  const isRequest = RX.request.test(text);
-  const isQuestion = RX.screenQuestion.test(text);
+  // People often lead in with a reaction ("Sweet. Can you draw a boat?"), so look at each sentence.
+  const sentences = text.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
+  const any = (rx, min = 1) => sentences.some((s) => rx.test(s) && s.split(/\s+/).length >= min);
+  const isCommand = any(RX.command, 2);
+  const isRequest = any(RX.request) || any(RX.askingIt);
+  const isQuestion = any(RX.screenQuestion);
+  const recent = state.msSinceInteraction < (cfg.followUpSeconds || 20) * 1000;
+  const answering0 = state.assistantAskedQuestion && state.msSinceAssistantSpoke < 45000;
+  // Talking ABOUT it ("I could prompt it to open Claude") is not talking TO it.
+  // "you know?" and "right?" are habits of speech, not questions and not "you".
+  const plain = text.replace(/[,\s]*\b(?:you know(?: what i mean)?|you see|i mean|right|huh|eh|yeah)\b[\s?!.]*$/i, '').replace(/\byou know\b/gi, '');
+  const aboutIt = /\b(?:prompt|tell|ask|get|have|make|let) (?:it|him|her|the (?:ai|bot|assistant|thing))\b|\b(?:it|he|she) (?:can|could|will|would|should|just|is able to)\b/i.test(text) && !RX.secondPerson.test(plain);
+  // The shape that makes speech count as said to it: an instruction, a request, a question about the
+  // screen, a reaction to what it just did, an answer to its question, or a question during a conversation with it.
+  let form = '';
+  if (isCommand) form = 'instruction';
+  else if (isRequest) form = 'request';
+  else if (isQuestion) form = 'screen question';
+  else if (RX.correction.test(text) && state.msSinceAction < 60000 && words <= 8 && !RX.narration.test(text) && !RX.otherPerson.test(text)) form = 'reaction to what it did';
+  else if (answering0 && words <= 25) form = 'answer to its question';
+  else if (/\?\s*$/.test(plain) && recent) form = 'question during a conversation with it';
+  if (aboutIt && form !== 'answer to its question') form = '';
   if (cfg.commandsNeedNoWakeWord !== false) {
     if (isCommand) add(3, 'starts like an instruction');
     if (isRequest) add(3, 'phrased as a request');
@@ -98,7 +122,11 @@ function judge(raw, state, cfg) {
   if (words > 90) add(-1, 'very long');
   if (state.mediaLikely) add(-1, 'audio is playing');
 
-  return done(score >= (cfg.openMicThreshold ?? 3));
+  // Enough evidence AND the right shape. Chatter, thinking out loud and talk with other people have
+  // no such shape, however soon after a request they come.
+  const always2 = always && always.test(text);
+  if (!form && !always2) { reasons.push('not an instruction, request or question for it'); return { ...done(false), form: '' }; }
+  return { ...done(score >= (cfg.openMicThreshold ?? 3)), form };
 }
 
 module.exports = { judge, RX };

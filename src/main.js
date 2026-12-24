@@ -62,7 +62,8 @@ const toPanel = (m) => {
   if (m.type === 'delta') toOverlay({ op: 'say', text: m.text, append: true });
   else if (m.type === 'assistant') {
     // One answer at a time: if what Halo just drew already says this, the drawing is the answer.
-    if (run && run.drawn && repeats(m.text, run.drawn)) toOverlay({ op: 'unsay' });
+    if (/^\W*not for me\W*$/i.test(m.text)) { toOverlay({ op: 'unsay' }); if (run) run.notForMe = true; }
+    else if (run && run.drawn && repeats(m.text, run.drawn)) toOverlay({ op: 'unsay' });
     else toOverlay({ op: 'say', text: m.text, hold: !!run });
   }
   else if (m.type === 'error') toOverlay({ op: 'say', text: m.text, kind: 'error', hold: false });
@@ -346,6 +347,7 @@ const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|approved?|confirm)\b
 const NO = /^(no|nope|don'?t|stop|cancel|deny|denied|never ?mind)\b/i;
 
 // Open mic: gather what is going on right now and let listen.js weigh it.
+let heardWithoutName = false;
 function listenState() {
   const now = Date.now();
   return {
@@ -415,8 +417,11 @@ function startRun(text, source) {
   const state = { ac, reason: null, text, source, startedAt: Date.now() };
   state.done = (async () => {
     try {
-      const res = await b.send(text, { signal: ac.signal });
-      if (res && res.text && !ac.signal.aborted) toPanel({ type: 'speak', text: res.text });
+      // Speech picked up without the name is marked, so the model can decline it if it was not meant for Halo.
+      const marked = source === 'voice' && heardWithoutName ? `[heard] ${text}` : text;
+      heardWithoutName = false;
+      const res = await b.send(marked, { signal: ac.signal });
+      if (res && res.text && !state.notForMe && !ac.signal.aborted) toPanel({ type: 'speak', text: res.text });
       state.reply = res && res.text;
       if (res && res.text) { lastAssistantSpoke = Date.now(); assistantAskedQuestion = /\?\s*$/.test(res.text.trim()); }
     } catch (err) {
@@ -539,13 +544,16 @@ function registerIpc() {
     const control = STOP_WORDS.test(bare) || (confirmWait && (YES.test(bare) || NO.test(bare)));
     // Still talking: more speech right after a spoken command is the rest of that command,
     // not a new one and not something that needs the name again. Start over with the whole thing.
-    if (run && run.source === 'voice' && !control && !confirmWait && now - run.startedAt < CONTINUE_MS && verdict.score > -3) {
+    // It has to read like the rest of a request, though: a new instruction, or a fragment that picks up mid-sentence.
+    const carriesOn = verdict.form || /^(?:and|then|also|plus|but|or|to|in|on|at|with|for|from|into|onto|the|a|an|my|that|this|after|before|until)\b/i.test(bare);
+    const sideTalk = listen.RX.otherPerson.test(bare) || listen.RX.backchannel.test(bare) || listen.RX.narration.test(bare) || listen.RX.selfTalk.test(bare);
+    if (run && run.source === 'voice' && !control && !confirmWait && now - run.startedAt < CONTINUE_MS && carriesOn && !sideTalk) {
       lastVoiceCommand = now;
       return handleUserText(`${run.text} ${verdict.text}`.trim(), 'voice');
     }
-    // Shortly after a spoken command, keep listening as part of the same exchange.
-    const inExchange = now - lastVoiceCommand < (cfg().followUpSeconds || 20) * 1000 && verdict.score > -2;
-    if (verdict.addressed || inExchange) { lastVoiceCommand = now; handleUserText(verdict.text, 'voice'); }
+    // Being mid-conversation makes a real request or question easier to accept (the judge counts it),
+    // but it never lets plain talk through.
+    if (verdict.addressed) { lastVoiceCommand = now; heardWithoutName = !verdict.reasons.some((r) => /said its name|answering a confirmation|stop word/.test(r)); handleUserText(verdict.text, 'voice'); }
     else toPanel({ type: 'ignored', text: m.text, score: verdict.score, reasons: verdict.reasons });
   });
   ipcMain.on('stop', () => stopRun('stopped'));
