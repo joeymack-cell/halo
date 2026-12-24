@@ -1,0 +1,138 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'">
+<style>
+  :root { --font: "Inter", "Inter 18pt", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; --ease: cubic-bezier(.22, .8, .24, 1); }
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; user-select: none; }
+  svg { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #glow {
+    position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .35s ease;
+    box-shadow: inset 0 0 0 2px rgba(232, 112, 74, .9), inset 0 0 38px 4px rgba(232, 112, 74, .45);
+  }
+  #glow.on { opacity: 1; animation: breathe 2.4s ease-in-out infinite; }
+  @keyframes breathe { 50% { box-shadow: inset 0 0 0 2px rgba(232, 112, 74, .7), inset 0 0 60px 8px rgba(232, 112, 74, .3); } }
+  /* Free writing: words placed anywhere on the screen, with no box behind them. */
+  #writes { position: fixed; inset: 0; pointer-events: none; }
+  .wr {
+    position: absolute; display: flex; gap: .55em; align-items: baseline; max-width: min(640px, 46vw);
+    font: 600 21px/1.35 var(--font); letter-spacing: -.01em; color: #fff; white-space: pre-wrap; overflow-wrap: anywhere;
+    text-shadow: 0 0 1px #000, 0 0 3px #000, 0 0 3px #000, 0 0 7px rgba(0, 0, 0, .95), 0 0 7px rgba(0, 0, 0, .95), 0 1px 16px rgba(0, 0, 0, .85), 0 0 30px rgba(0, 0, 0, .7);
+  }
+  .wr.hand { font-weight: 400; letter-spacing: .01em; line-height: 1.25; }
+  .wr.bullet::before { content: ""; flex: none; width: .42em; height: .42em; border-radius: 50%; background: var(--c, #E8704A); transform: translateY(-.12em); box-shadow: 0 0 0 2px rgba(0, 0, 0, .55); }
+  .ink { stroke-dasharray: 1; stroke-dashoffset: 1; animation: ink-draw .6s cubic-bezier(.4, .1, .3, 1) forwards; }
+  @keyframes ink-draw { to { stroke-dashoffset: 0; } }
+  .fillin { opacity: 0; animation: pill-in .45s ease forwards; }
+  /* Halo's own pointer: shown wherever it has the mouse, so you can watch it work. */
+  #ptr { position: fixed; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .2s ease; will-change: transform; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .55)); z-index: 5; }
+  #ptr.on { opacity: 1; }
+  #ptr svg { display: block; }
+  #ptrName { position: absolute; left: 24px; top: 26px; font: 600 12px/1 var(--font); color: #1a0f0a; background: #E8704A; padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
+  /* Lists, schedules and plans the user asked to have put up. They stay until taken down. */
+  #cards { position: fixed; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; max-height: calc(100vh - 90px); }
+  .card {
+    position: relative; overflow: hidden;
+    font: 15px/1.45 var(--font); letter-spacing: -.005em; color: #f6f1ec;
+    background: rgba(20, 18, 17, .94); border: 1px solid rgba(255, 255, 255, .12);
+    border-radius: 16px; padding: 20px 22px 18px; min-width: 260px; max-width: 420px; box-shadow: 0 12px 36px rgba(0, 0, 0, .5);
+    opacity: 0; animation: card-in .34s var(--ease) var(--d, 0ms) forwards;
+  }
+  /* The accent line is ruled across the top after the frame settles. */
+  .card::before {
+    content: ""; position: absolute; left: 0; top: 0; height: 3px; width: 100%; background: var(--c, #E8704A);
+    transform: scaleX(0); transform-origin: left; animation: rule .5s var(--ease) calc(var(--d, 0ms) + 120ms) forwards;
+  }
+  .card.placed { position: fixed; }
+  .card.closing { transition: opacity .18s ease, transform .18s ease; opacity: 0 !important; transform: scale(.97); }
+  .card .close {
+    position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; border: 0; border-radius: 50%; padding: 0;
+    font: 400 18px/1 var(--font); color: #a89f96; background: rgba(255, 255, 255, .06); cursor: pointer; pointer-events: auto;
+    display: grid; place-items: center;
+  }
+  .card .close:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+  .card h2 { padding-right: 30px; }
+  .card h2 { margin: 0 0 12px; font: 600 18px/1.25 var(--font); letter-spacing: -.015em; }
+  .card h3 { margin: 14px 0 4px; font: 600 11.5px/1.3 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #a89f96; }
+  .card .row { display: flex; gap: 14px; padding: 6px 0; overflow-wrap: anywhere; }
+  .card .row + .row { border-top: 1px solid rgba(255, 255, 255, .07); }
+  .card .key { flex: none; min-width: 68px; color: var(--c, #E8704A); font-variant-numeric: tabular-nums; font-weight: 600; }
+  .card .box { flex: none; width: 15px; height: 15px; margin-top: 4px; border: 1.5px solid #a89f96; border-radius: 4px; }
+  .card .box.done { background: var(--c, #E8704A); border-color: var(--c, #E8704A); }
+  .card .done-text { color: #9a9189; text-decoration: line-through; }
+  /* Written out: each line is revealed left to right, one after another. */
+  .write { clip-path: inset(0 100% 0 0); animation: write var(--dur, .4s) linear var(--d, 0ms) forwards; }
+  @keyframes write { to { clip-path: inset(0 0 0 0); } }
+  @keyframes card-in { from { opacity: 0; transform: translateY(-10px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes rule { to { transform: scaleX(1); } }
+  /* Everything Claude says is written here, in the open space under the bar. */
+  #talk {
+    position: fixed; top: 54px; left: 50%; transform: translateX(-50%); width: min(620px, 80vw);
+    display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none;
+  }
+  /* Where replies are written. The default is under the bar; Halo can move them when asked. */
+  /* Centred under the bar by default; against the left or right edge, line up with that edge. */
+  #talk.p-top-left, #talk.p-left, #talk.p-bottom-left { align-items: flex-start; }
+  #talk.p-top-right, #talk.p-right, #talk.p-bottom-right { align-items: flex-end; }
+  #talk.p-top-left { left: 24px; top: 24px; transform: none; width: min(520px, 40vw); }
+  #talk.p-top-right { left: auto; right: 24px; top: 24px; transform: none; width: min(520px, 40vw); }
+  #talk.p-left { left: 24px; top: 50%; transform: translateY(-50%); width: min(520px, 40vw); }
+  #talk.p-right { left: auto; right: 24px; top: 50%; transform: translateY(-50%); width: min(520px, 40vw); }
+  #talk.p-center { top: 50%; transform: translate(-50%, -50%); }
+  #talk.p-bottom { top: auto; bottom: 64px; }
+  #talk.p-bottom-left { left: 24px; top: auto; bottom: 64px; transform: none; width: min(520px, 40vw); }
+  #talk.p-bottom-right { left: auto; right: 24px; top: auto; bottom: 64px; transform: none; width: min(520px, 40vw); }
+  #chip {
+    font: 500 13px/1 var(--font); letter-spacing: .01em;
+    color: #fff; background: rgba(20, 18, 17, .88); border: 1px solid rgba(232, 112, 74, .7);
+    padding: 8px 14px; border-radius: 999px; opacity: 0; transition: opacity .2s ease; white-space: nowrap; display: none;
+  }
+  #chip.on { opacity: 1; display: block; }
+  /* Halo's reply: plain words on the screen, no box, a bullet on the left of each sentence. */
+  #say {
+    font: 600 19px/1.45 var(--font); letter-spacing: -.01em; color: #fff; max-width: 100%;
+    /* A soft dark edge keeps the words readable over anything, light or dark. */
+    text-shadow: 0 0 1px #000, 0 0 3px #000, 0 0 3px #000, 0 0 7px rgba(0, 0, 0, .95), 0 0 7px rgba(0, 0, 0, .95), 0 1px 16px rgba(0, 0, 0, .85), 0 0 30px rgba(0, 0, 0, .7);
+    opacity: 0; transform: translateY(-4px); transition: opacity .25s ease, transform .25s ease; display: none;
+  }
+  #say .line { display: flex; gap: 12px; align-items: baseline; overflow-wrap: anywhere; }
+  #say .line + .line { margin-top: 8px; }
+  #say .line::before {
+    content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c, #E8704A);
+    transform: translateY(-2px); box-shadow: 0 0 0 2px rgba(0, 0, 0, .55), 0 0 10px rgba(232, 112, 74, .6);
+  }
+  #say.on { display: block; }
+  body.talking #say { opacity: 0 !important; }
+  #say.shown { opacity: 1; transform: none; }
+  #say.error { color: #ffc9cb; --c: #e5484d; }
+  #say.note { font-size: 15px; font-weight: 500; color: #e6dfd8; --c: #a89f96; }
+  .shape { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  .under { stroke: rgba(12, 10, 9, .75); }
+  .drawn { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw .45s cubic-bezier(.4, .1, .3, 1) forwards; }
+  .pill { opacity: 0; animation: pill-in .24s var(--ease) forwards; }
+  @keyframes pill-in { from { opacity: 0; } to { opacity: 1; } }
+  .ch { opacity: 0; animation: ink 90ms linear forwards; }
+  @keyframes ink { to { opacity: 1; } }
+  .wipe { clip-path: inset(0 100% 0 0); animation: write .34s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .fade { animation: fade .5s ease forwards; }
+  @keyframes fade { to { opacity: 0; } }
+  .hl { animation: hl .3s ease-out both; }
+  @keyframes hl { from { opacity: 0; } }
+  .note { font: 600 14.5px/1.3 var(--font); letter-spacing: -.005em; white-space: pre; }
+  .ripple { fill: none; stroke: #E8704A; stroke-width: 3; animation: ripple .55s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+  @keyframes ripple { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .drawn, .ripple, #glow.on, .pill, .ch, .wipe, .write, .card, .card::before { animation: none; stroke-dashoffset: 0; opacity: 1; clip-path: none; transform: none; } }
+</style>
+</head>
+<body>
+<div id="glow"></div>
+<svg id="canvas" xmlns="http://www.w3.org/2000/svg"><g id="shapes"></g><g id="fx"></g></svg>
+<div id="ptr"><svg viewBox="0 0 28 28" width="34" height="34"><path d="M5 3 L5 22 L10.5 17.2 L14.2 25 L17.6 23.4 L14 15.8 L21.5 15.6 Z" fill="#E8704A" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><span id="ptrName">Halo</span></div>
+<div id="writes"></div>
+<div id="cards"></div>
+<div id="talk"><div id="chip"></div><div id="say"></div></div>
+<script src="overlay.js"></script>
+</body>
+</html>

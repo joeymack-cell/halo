@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; style-src 'self'; connect-src 'self' blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co; media-src 'self' blob:">
+<title>Halo</title>
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div id="pill">
+  <input id="input" type="text" placeholder="Control computer" autocomplete="off" spellcheck="false" aria-label="Tell it what to do">
+  <button id="mic" title="Talk" aria-label="Talk" aria-pressed="false">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5v2"/><path class="slash" d="M2.5 2.5l11 11"/></svg>
+    <span class="level" id="level"></span>
+  </button>
+  <button id="close" title="Quit Halo" aria-label="Quit Halo">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+  </button>
+</div>
+<div id="confirm" hidden>
+  <p id="confirmText"></p>
+  <div class="row">
+    <button id="confirmNo" class="ghost">Don't</button>
+    <button id="confirmYes" class="primary">Go ahead</button>
+  </div>
+</div>
+<script src="panel.js"></script>
+</body>
+</html>

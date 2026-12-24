@@ -1,0 +1,19 @@
+{
+  "name": "halo",
+  "productName": "Halo",
+  "version": "0.1.0",
+  "description": "A voice-and-screen desktop companion powered by Claude: sees the screen, controls mouse and keyboard, draws on screen.",
+  "main": "src/main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "selftest": "electron . --selftest"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@huggingface/transformers": "^4.3.2",
+    "electron": "^45.8.2",
+    "koffi": "^3.5.1"
+  },
+  "license": "MIT"
+}
