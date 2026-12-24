@@ -327,22 +327,55 @@ function drawCard(s) {
   const add = (tag, cls, text, parent = card) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; parent.appendChild(n); return n; };
   const written = (n, len) => { const dur = Math.max(260, len * 1000 / CPS); n.classList.add('write'); n.style.setProperty('--d', `${at}ms`); n.style.setProperty('--dur', `${dur}ms`); at += dur + 60; };
 
-  // A close button, so any card can be dismissed with a click.
-  const x = add('button', 'close', '×');
+  // The card can be grabbed anywhere and dragged, minimised to its title, or closed.
+  let dragging = null;
+  card.addEventListener('mouseenter', () => window.halo.send('overlay-hit', true));
+  card.addEventListener('mouseleave', () => { if (!dragging) window.halo.send('overlay-hit', false); });
+  card.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    const r = card.getBoundingClientRect();
+    // Lift it out of the stack so it can go anywhere.
+    if (!card.classList.contains('placed')) { card.classList.add('placed'); card.style.left = `${r.left}px`; card.style.top = `${r.top}px`; document.body.appendChild(card); }
+    card.style.animation = 'none'; card.style.opacity = 1;
+    dragging = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    card.classList.add('dragging');
+    card.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  card.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const r = card.getBoundingClientRect();
+    card.style.left = `${Math.max(4, Math.min(window.innerWidth - r.width - 4, e.clientX - dragging.dx))}px`;
+    card.style.top = `${Math.max(4, Math.min(window.innerHeight - 40, e.clientY - dragging.dy))}px`;
+  });
+  const drop = (e) => {
+    if (!dragging) return;
+    dragging = null; card.classList.remove('dragging'); taken = reserved();
+    try { card.releasePointerCapture(e.pointerId); } catch {}
+    if (!card.matches(':hover')) window.halo.send('overlay-hit', false);
+  };
+  card.addEventListener('pointerup', drop);
+  card.addEventListener('pointercancel', drop);
+  const tools = add('div', 'tools');
+  const mini = add('button', 'mini', '–', tools);
+  mini.title = 'Minimise'; mini.setAttribute('aria-label', 'Minimise this card');
+  mini.addEventListener('click', () => { const on = card.classList.toggle('min'); mini.textContent = on ? '+' : '–'; mini.title = on ? 'Expand' : 'Minimise'; setTimeout(() => { taken = reserved(); }, 320); });
+  const x = add('button', 'close', '×', tools);
   x.title = 'Close';
   x.setAttribute('aria-label', 'Close this card');
-  x.addEventListener('mouseenter', () => window.halo.send('overlay-hit', true));
-  x.addEventListener('mouseleave', () => window.halo.send('overlay-hit', false));
   x.addEventListener('click', () => {
     card.classList.add('closing');
     setTimeout(() => { card.remove(); taken = reserved(); window.halo.send('card-closed', document.querySelectorAll('.card').length); }, 180);
   });
-  if (s.title) written(add('h2', '', s.title), s.title.length);
+  const title = s.title || 'Note';
+  written(add('h2', '', title), title.length);
+  const bodyEl = add('div', 'body');
+  const inner = add('div', 'inner', null, bodyEl);
   for (const raw of s.lines || []) {
     const line = String(raw).trim();
     if (!line) continue;
-    if (line.startsWith('# ')) { written(add('h3', '', line.slice(2)), line.length); continue; }
-    const row = add('div', 'row');
+    if (line.startsWith('# ')) { written(add('h3', '', line.slice(2), inner), line.length); continue; }
+    const row = add('div', 'row', null, inner);
     const check = line.match(/^\[( |x|X)\]\s*(.*)$/);
     const cut = line.indexOf(' | ');
     if (check) { add('span', 'box' + (check[1] === ' ' ? '' : ' done'), null, row); add('span', check[1] === ' ' ? '' : 'done-text', check[2], row); }
@@ -468,11 +501,13 @@ function releaseSay() {
 window.halo.onOverlay((m) => {
   if (m.op === 'place') {
     const talk = document.getElementById('talk');
-    talk.className = !m.at && m.where && m.where !== 'top' ? `p-${m.where}` : '';
+    talk.className = !m.at && m.where && m.where !== 'top' && m.where !== 'auto' ? `p-${m.where}` : '';
+    sayEl.classList.toggle('backed', !!m.backed);
     talk.style.cssText = '';
     if (m.at) { // an exact spot: the reply's top-left corner goes there, kept on screen
-      const w = Math.min(560, window.innerWidth * 0.42);
-      talk.style.cssText = `left:${clampX(m.at[0], w)}px; top:${Math.max(MARGIN, Math.min(window.innerHeight - 120, m.at[1]))}px; transform:none; width:${w}px; align-items:flex-start;`;
+      const w = Math.max(260, Math.min(m.width || 560, window.innerWidth * 0.46));
+      const [fx, fy] = fit(m.at[0], Math.min(window.innerHeight - 160, m.at[1]), w, 140); // keep clear of cards
+      talk.style.cssText = `left:${fx}px; top:${fy}px; transform:none; width:${w}px; align-items:flex-start;`;
     }
     sayEl.style.fontSize = ({ small: '15px', medium: '', large: '28px', huge: '44px' })[m.size] || '';
     sayEl.style.fontFamily = m.font || '';

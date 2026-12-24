@@ -6,7 +6,8 @@
 // The largest all-open rectangles are returned, biggest first.
 const GW = 96, GH = 54;
 
-function freeAreas(image, { count = 3, minW = 0, minH = 0 } = {}) {
+// The coarse busy/open grid for a screenshot.
+function survey(image) {
   const full = image.getSize();
   const small = image.resize({ width: GW, height: GH, quality: 'good' });
   const bmp = small.toBitmap(); // BGRA
@@ -30,6 +31,21 @@ function freeAreas(image, { count = 3, minW = 0, minH = 0 } = {}) {
       if (xx >= 0 && yy >= 0 && xx < w && yy < h) grid[yy * w + xx] = 1;
     }
   }
+  return { grid, busy, w, h, full };
+}
+
+// How much of a rectangle (screenshot pixels) has something in it, 0 to 1.
+function busyIn(image, [x0, y0, x1, y1]) {
+  const { busy, w, h, full } = survey(image);
+  const cx0 = Math.max(0, Math.floor(x0 / full.width * w)), cx1 = Math.min(w, Math.ceil(x1 / full.width * w));
+  const cy0 = Math.max(0, Math.floor(y0 / full.height * h)), cy1 = Math.min(h, Math.ceil(y1 / full.height * h));
+  let n = 0, t = 0;
+  for (let y = cy0; y < cy1; y++) for (let x = cx0; x < cx1; x++) { t++; n += busy[y * w + x]; }
+  return t ? n / t : 1;
+}
+
+function freeAreas(image, { count = 3, minW = 0, minH = 0 } = {}) {
+  const { grid, w, h, full } = survey(image);
   // The bar lives at the top centre; never offer that strip.
   for (let y = 0; y < 3; y++) for (let x = Math.floor(w * 0.38); x < Math.ceil(w * 0.62); x++) grid[y * w + x] = 1;
 
@@ -69,4 +85,4 @@ function largestRect(grid, w, h) {
   return best;
 }
 
-module.exports = { freeAreas };
+module.exports = { freeAreas, busyIn };

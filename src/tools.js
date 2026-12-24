@@ -74,7 +74,7 @@ const EXTRA_TOOLS = [
     name: 'reply_style',
     description: 'Change how and where your own replies are written on the user\'s screen: position, size, font, and how long they stay. Use it whenever the user asks for your text bigger or smaller, somewhere else ("put your text over here"), in handwriting, or to stay up longer. Every field is optional; give only what should change. The change sticks for future replies unless just_this_reply is true.',
     input_schema: obj({
-      where: { type: 'string', enum: ["top","top-left","top-right","left","right","center","bottom","bottom-left","bottom-right"], description: 'A named spot. top is under the bar (the default).' },
+      where: { type: 'string', enum: ["auto","top","top-left","top-right","left","right","center","bottom","bottom-left","bottom-right"], description: 'auto (the default) lets Halo find open space for each reply. top is under the bar. The others pin replies to that part of the screen.' },
       at: { ...COORD, description: '[x, y] in screenshot pixels for the reply\'s top-left corner, for an exact spot. Overrides where. Pick an open area (use find_space if unsure).' },
       size: { type: 'string', enum: ['small', 'medium', 'large', 'huge'] },
       font: { type: 'string', enum: ["default","handwriting","modern","technical","mono","editorial"] },

@@ -32,7 +32,8 @@ const DEFAULTS = {
   replySize: 'medium',         // small | medium | large | huge
   replyFont: '',               // '' = the app font, or handwriting | modern | technical | mono | editorial
   replySeconds: null,          // How long a reply stays. null = long enough to read, 0 = until the next request.
-  replyPlace: 'top',           // Where replies are written: top | top-left | top-right | left | right | center | bottom | bottom-left | bottom-right.
+  replyAuto: 1,                // Internal: marks that "auto" placement has been offered once.
+  replyPlace: 'auto',          // Where replies are written: auto (finds open space) | top | top-left | top-right | left | right | center | bottom | bottom-left | bottom-right.
   writeSpeed: 34,              // Characters per second for everything Halo writes on screen. Lower = slower.
   font: 'Modern',              // Look of everything Halo writes: Modern | Windows | Technical | Mono | Editorial | Handwritten.
   speak: false,                // Read replies aloud. Off: replies are only written on the screen.
@@ -60,6 +61,8 @@ function load() {
   try { saved = JSON.parse(fs.readFileSync(file(), 'utf8')); } catch {}
   // Earlier versions saved 'sonnet' as the model without it being chosen; move those to Opus 5.6 once.
   if (saved.modelDefault !== DEFAULTS.modelDefault) { delete saved.ccModel; delete saved.apiModel; saved.modelDefault = DEFAULTS.modelDefault; }
+  // Replies used to always sit under the bar; move that old default to "auto" once.
+  if (saved.replyAuto !== DEFAULTS.replyAuto) { if (!saved.replyPlace || saved.replyPlace === 'top') saved.replyPlace = 'auto'; saved.replyAuto = DEFAULTS.replyAuto; }
   // "Claude" used to be a second name for Halo, which made "open up Claude" sound like calling it.
   if (Array.isArray(saved.wakeWords) && saved.wakeWords.length === 1 && saved.wakeWords[0] === 'claude') delete saved.wakeWords;
   // Timings saved by an earlier version were much shorter and meant something else; use the new ones.

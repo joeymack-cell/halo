@@ -7,6 +7,7 @@ const koffi = require('koffi');
 const config = require('./config');
 const input = require('./input');
 const scr = require('./screen');
+const space = require('./space');
 const { ApiBrain } = require('./brain-api');
 const { ClaudeCodeBrain } = require('./brain-cc');
 const listen = require('./listen');
@@ -64,7 +65,7 @@ const toPanel = (m) => {
     // One answer at a time: if what Halo just drew already says this, the drawing is the answer.
     if (/^\W*not for me\W*$/i.test(m.text)) { toOverlay({ op: 'unsay' }); if (run) run.notForMe = true; }
     else if (run && run.drawn && repeats(m.text, run.drawn)) toOverlay({ op: 'unsay' });
-    else toOverlay({ op: 'say', text: m.text, hold: !!run });
+    else autoPlace(m.text).catch(() => {}).then(() => toOverlay({ op: 'say', text: m.text, hold: !!run }));
   }
   else if (m.type === 'error') toOverlay({ op: 'say', text: m.text, kind: 'error', hold: false });
   else if (m.type === 'note') toOverlay({ op: 'say', text: m.text, kind: 'note', hold: false });
@@ -112,10 +113,32 @@ const namedStack = (name) => ({ handwriting: FONTS.Handwritten, modern: FONTS.Mo
 const STACKS = () => Object.fromEntries(['handwriting', 'modern', 'technical', 'mono', 'editorial'].map((n) => [n, namedStack(n)]));
 // How replies are written right now: the saved style, plus anything asked for this one reply.
 let replyOnce = null;
-function sendPlace() {
+// With replies set to "auto", look at the screen before writing: stay under the bar if that spot is
+// clear, otherwise write in the largest open area. If the whole screen is busy, put a glass plate behind the words.
+async function autoPlace(text) {
+  const s = { where: cfg().replyPlace, at: cfg().replyAt, ...(replyOnce || {}) };
+  if (s.where !== 'auto' || Array.isArray(s.at) || !overlay || overlay.isDestroyed()) return;
+  const shot = await scr.screenshot();
+  const g = scr.geometry(), k = g.shotW / g.dipW;
+  const big = ({ large: 1.45, huge: 2.3, small: 0.8 })[cfg().replySize] || 1;
+  const wantW = 600 * k, wantH = Math.min(420, (Math.ceil(String(text).length / (52 / big)) * 28 * big + 24)) * k;
+  const cx = g.shotW / 2, top = 52 * k;
+  if (space.busyIn(shot.image, [cx - wantW / 2, top, cx + wantW / 2, top + wantH]) < 0.1) return sendPlace({ where: 'top', at: null });
+  const areas = space.freeAreas(shot.image, { count: 5, minW: 360 * k, minH: Math.min(wantH, 200 * k) });
+  if (!areas.length) return sendPlace({ where: 'top', at: null, backed: true });
+  // Of the areas that fit, take the one closest to the bar, so the eye does not have to travel far.
+  const fits = areas.filter((r) => r.y1 - r.y0 >= wantH);
+  const pick = (fits.length ? fits : areas).sort((p, q) => Math.hypot((p.x0 + p.x1) / 2 - cx, p.y0) - Math.hypot((q.x0 + q.x1) / 2 - cx, q.y0))[0];
+  const pad = 28 * k, w = Math.min(wantW, pick.x1 - pick.x0 - pad * 2);
+  // Sit on the side of the area nearest the middle of the screen.
+  const x = (pick.x0 + pick.x1) / 2 < cx ? pick.x1 - pad - w : pick.x0 + pad;
+  sendPlace({ at: [Math.round(Math.max(pick.x0 + pad, x)), Math.round(pick.y0 + pad)], width: w / k, backed: pick.y1 - pick.y0 < wantH });
+}
+
+function sendPlace(over) {
   if (!overlay || overlay.isDestroyed()) return;
-  const s = { where: cfg().replyPlace, at: cfg().replyAt, size: cfg().replySize, font: cfg().replyFont, seconds: cfg().replySeconds, ...(replyOnce || {}) };
-  overlay.webContents.send('overlay', { op: 'place', where: s.where, at: Array.isArray(s.at) ? scr.shotToDip(s.at) : null, size: s.size, font: namedStack(s.font), seconds: s.seconds });
+  const s = { where: cfg().replyPlace, at: cfg().replyAt, size: cfg().replySize, font: cfg().replyFont, seconds: cfg().replySeconds, ...(replyOnce || {}), ...(over || {}) };
+  overlay.webContents.send('overlay', { op: 'place', where: s.where, at: Array.isArray(s.at) ? scr.shotToDip(s.at) : null, size: s.size, font: namedStack(s.font), seconds: s.seconds, width: s.width, backed: !!s.backed });
 }
 const sendFont = () => {
   if (!overlay || overlay.isDestroyed()) return;
@@ -236,7 +259,7 @@ function buildTrayMenu() {
       label: `Screen ${i + 1} · ${Math.round(d.size.width * d.scaleFactor)}×${Math.round(d.size.height * d.scaleFactor)}${d.id === screen.getPrimaryDisplay().id ? ' (main)' : ''}`,
       type: 'radio', checked: d.id === current.id, click: () => applyConfig({ displayId: d.id }),
     })) },
-    { label: 'Reply position', submenu: ["top","top-left","top-right","left","right","center","bottom","bottom-left","bottom-right"].map((name) => radio(name.replace('-', ' '), 'replyPlace', name)) },
+    { label: 'Reply position', submenu: ["auto","top","top-left","top-right","left","right","center","bottom","bottom-left","bottom-right"].map((name) => radio(name.replace('-', ' '), 'replyPlace', name)) },
     { label: 'Drawing style', submenu: [radio('Hand-drawn', 'drawStyle', 'hand'), radio('Clean', 'drawStyle', 'clean')] },
     { label: 'Reply size', submenu: [radio('Small', 'replySize', 'small'), radio('Medium', 'replySize', 'medium'), radio('Large', 'replySize', 'large'), radio('Huge', 'replySize', 'huge')] },
     { label: 'Font', submenu: Object.keys(FONTS).map((name) => radio(name, 'font', name)) },
@@ -348,6 +371,7 @@ const NO = /^(no|nope|don'?t|stop|cancel|deny|denied|never ?mind)\b/i;
 
 // Open mic: gather what is going on right now and let listen.js weigh it.
 let heardWithoutName = false;
+let heldByCard = false;
 function listenState() {
   const now = Date.now();
   return {
@@ -522,8 +546,11 @@ function registerIpc() {
     if (!overlay || overlay.isDestroyed()) return;
     const driving = !!run && input.hasActed(); // Halo's own clicks must never land on its overlay
     overlay.setIgnoreMouseEvents(!(over && !driving), { forward: true });
+    // A drag in progress keeps hold of the mouse even if the pointer outruns the card.
+    heldByCard = !!over && !driving;
   });
   ipcMain.on('card-closed', (_e, remaining) => {
+    heldByCard = false;
     overlay.setIgnoreMouseEvents(true, { forward: true });
     if (!remaining) { cardsUp = false; if (!run) overlayDirty = drawingsVisible; }
   });

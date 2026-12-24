@@ -32,28 +32,52 @@
   #ptrName { position: absolute; left: 24px; top: 26px; font: 600 12px/1 var(--font); color: #1a0f0a; background: #E8704A; padding: 4px 8px; border-radius: 999px; white-space: nowrap; }
   /* Lists, schedules and plans the user asked to have put up. They stay until taken down. */
   #cards { position: fixed; top: 24px; right: 24px; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; pointer-events: none; max-height: calc(100vh - 90px); }
+  /* Glass: a tinted, translucent pane with a bright top edge, a soft sheen, and a springy arrival. */
   .card {
-    position: relative; overflow: hidden;
-    font: 15px/1.45 var(--font); letter-spacing: -.005em; color: #f6f1ec;
-    background: rgba(20, 18, 17, .94); border: 1px solid rgba(255, 255, 255, .12);
-    border-radius: 16px; padding: 20px 22px 18px; min-width: 260px; max-width: 420px; box-shadow: 0 12px 36px rgba(0, 0, 0, .5);
-    opacity: 0; animation: card-in .34s var(--ease) var(--d, 0ms) forwards;
+    --glass: linear-gradient(145deg, rgba(255, 255, 255, .20), rgba(255, 255, 255, .06) 42%, rgba(255, 255, 255, .03)), rgba(24, 22, 28, .66);
+    position: relative; overflow: hidden; pointer-events: auto; cursor: grab; user-select: none; touch-action: none;
+    font: 15px/1.45 var(--font); letter-spacing: -.005em; color: #fbf8f5;
+    background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, .24); border-radius: 22px; padding: 18px 22px 18px; min-width: 260px; max-width: 420px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), inset 0 -1px 0 rgba(255, 255, 255, .08), 0 18px 50px rgba(0, 0, 0, .45), 0 2px 8px rgba(0, 0, 0, .3);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
+    opacity: 0; animation: glass-in .55s cubic-bezier(.2, .9, .25, 1.18) var(--d, 0ms) forwards;
+    transition: box-shadow .25s ease, scale .25s cubic-bezier(.2, .9, .25, 1.2);
   }
-  /* The accent line is ruled across the top after the frame settles. */
+  @keyframes glass-in { 0% { opacity: 0; transform: translateY(-10px) scale(.9); filter: blur(10px); } 60% { opacity: 1; filter: blur(0); } 100% { opacity: 1; transform: none; filter: none; } }
+  /* A sheen that sweeps across once as the pane arrives. */
+  .card::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: linear-gradient(115deg, transparent 30%, rgba(255, 255, 255, .22) 48%, transparent 62%);
+    transform: translateX(-120%); animation: sheen 1.1s ease calc(var(--d, 0ms) + 200ms) forwards;
+  }
+  @keyframes sheen { to { transform: translateX(120%); } }
   .card::before {
-    content: ""; position: absolute; left: 0; top: 0; height: 3px; width: 100%; background: var(--c, #E8704A);
-    transform: scaleX(0); transform-origin: left; animation: rule .5s var(--ease) calc(var(--d, 0ms) + 120ms) forwards;
+    content: ""; position: absolute; left: 22px; top: 0; height: 3px; width: 44px; border-radius: 0 0 3px 3px; background: var(--c, #E8704A);
+    transform: scaleX(0); transform-origin: left; animation: rule .5s var(--ease) calc(var(--d, 0ms) + 160ms) forwards;
   }
+  .card:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), 0 22px 60px rgba(0, 0, 0, .5), 0 2px 8px rgba(0, 0, 0, .3); }
+  .card.dragging { cursor: grabbing; scale: 1.03; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .6), 0 34px 80px rgba(0, 0, 0, .55); }
   .card.placed { position: fixed; }
-  .card.closing { transition: opacity .18s ease, transform .18s ease; opacity: 0 !important; transform: scale(.97); }
-  .card .close {
-    position: absolute; top: 10px; right: 10px; width: 26px; height: 26px; border: 0; border-radius: 50%; padding: 0;
-    font: 400 18px/1 var(--font); color: #a89f96; background: rgba(255, 255, 255, .06); cursor: pointer; pointer-events: auto;
-    display: grid; place-items: center;
+  .card.closing { transition: opacity .2s ease, transform .2s ease, filter .2s ease; opacity: 0 !important; transform: scale(.92); filter: blur(8px); }
+  .card .tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 6px; opacity: .55; transition: opacity .2s ease; }
+  .card:hover .tools { opacity: 1; }
+  .card .tools button {
+    width: 24px; height: 24px; border: 1px solid rgba(255, 255, 255, .18); border-radius: 50%; padding: 0; cursor: pointer;
+    font: 500 16px/1 var(--font); color: #efe9e3; background: rgba(255, 255, 255, .12); display: grid; place-items: center;
+    transition: background .15s ease, scale .15s ease;
   }
-  .card .close:hover { background: rgba(255, 255, 255, .16); color: #fff; }
-  .card h2 { padding-right: 30px; }
-  .card h2 { margin: 0 0 12px; font: 600 18px/1.25 var(--font); letter-spacing: -.015em; }
+  .card .tools button:hover { background: rgba(255, 255, 255, .3); color: #fff; scale: 1.1; }
+  .card .tools button:active { scale: .92; }
+  /* Minimised: the body folds away and only the title bar is left. */
+  .card .body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows .32s cubic-bezier(.3, .8, .3, 1), opacity .25s ease; }
+  .card .body > .inner { overflow: hidden; min-height: 0; }
+  .card.min .body { grid-template-rows: 0fr; opacity: 0; }
+  .card.min h2 { margin-bottom: 0; }
+  .card h2 { padding-right: 62px; }
+  /* A plate behind the reply, used only when there is no open space to write in. */
+  #say.backed { background: linear-gradient(145deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .04)), rgba(22, 20, 26, .72); border: 1px solid rgba(255, 255, 255, .2); border-radius: 18px; padding: 14px 18px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .4), 0 14px 40px rgba(0, 0, 0, .45); }
+  .card h2 { margin: 0 0 12px; font: 600 18px/1.25 var(--font); letter-spacing: -.015em; transition: margin .3s ease; }
   .card h3 { margin: 14px 0 4px; font: 600 11.5px/1.3 var(--font); letter-spacing: .08em; text-transform: uppercase; color: #a89f96; }
   .card .row { display: flex; gap: 14px; padding: 6px 0; overflow-wrap: anywhere; }
   .card .row + .row { border-top: 1px solid rgba(255, 255, 255, .07); }
@@ -85,7 +109,8 @@
   #talk.p-bottom-right { left: auto; right: 24px; top: auto; bottom: 64px; transform: none; width: min(520px, 40vw); }
   #chip {
     font: 500 13px/1 var(--font); letter-spacing: .01em;
-    color: #fff; background: rgba(20, 18, 17, .88); border: 1px solid rgba(232, 112, 74, .7);
+    color: #fff; background: linear-gradient(145deg, rgba(255, 255, 255, .2), rgba(255, 255, 255, .05)), rgba(24, 22, 28, .7); border: 1px solid rgba(255, 255, 255, .26);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 8px 24px rgba(0, 0, 0, .4);
     padding: 8px 14px; border-radius: 999px; opacity: 0; transition: opacity .2s ease; white-space: nowrap; display: none;
   }
   #chip.on { opacity: 1; display: block; }
