@@ -141,7 +141,7 @@ class ClaudeCodeBrain {
     } else if (ev.type === 'result' && this.turn) {
       const t = this.turn; this.turn = null;
       if (ev.is_error && !t.interrupted) t.reject(new Error(typeof ev.result === 'string' && ev.result ? ev.result : `Claude Code ended the turn with: ${ev.subtype}`));
-      else t.resolve({ text: t.text || (typeof ev.result === 'string' ? ev.result : ''), interrupted: t.interrupted });
+      else t.resolve({ text: t.text || (typeof ev.result === 'string' ? ev.result : ''), interrupted: t.interrupted, usage: ev.usage ? { ...ev.usage, cost: ev.total_cost_usd, turns: ev.num_turns } : null });
     }
   }
 

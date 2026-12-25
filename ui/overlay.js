@@ -60,12 +60,29 @@ function fit(x, y, w, h) {
 // ---------- strokes ----------
 // Every stroke is drawn twice: a dark underlay for contrast on any background, then the colour.
 // It traces itself from start to end, taking longer the longer it is.
-function stroke(group, tag, attrs, color, width = 4) {
-  const under = el(tag, { ...attrs, class: 'shape under drawn', 'stroke-width': width + 4 }, group);
+// PEN picks the tool: pen (fine line), marker (bold), highlighter (wide, see-through), chalk (rough edge),
+// neon (glowing), dashed.
+let PEN = 'pen';
+const PENS = {
+  pen: { w: 3, under: 2.5 }, marker: { w: 8, under: 2.5, opacity: .9 }, highlighter: { w: 18, under: 0, opacity: .38, cap: 'butt' },
+  chalk: { w: 5, under: 0, filter: 'url(#rough)', opacity: .95 }, neon: { w: 3, under: 0, filter: 'url(#neon)' }, dashed: { w: 3, under: 2.5, dash: true },
+};
+function stroke(group, tag, attrs, color, width) {
+  const pen = PENS[PEN] || PENS.pen;
+  width = width || pen.w;
+  if (pen.dash) { // dashes cannot trace themselves, so they fade in
+    const d = el(tag, { ...attrs, class: 'shape fillin', stroke: color, 'stroke-width': width, 'stroke-dasharray': `${width * 3} ${width * 2.6}` }, group);
+    d.style.animationDelay = `${T}ms`; T += 260; return d;
+  }
+  const under = pen.under ? el(tag, { ...attrs, class: 'shape under drawn', 'stroke-width': width + pen.under }, group) : null;
   const top = el(tag, { ...attrs, class: 'shape drawn', stroke: color, 'stroke-width': width }, group);
+  if (pen.opacity) top.style.opacity = pen.opacity;
+  if (pen.cap) top.style.strokeLinecap = pen.cap;
+  if (pen.filter) top.style.filter = pen.filter;
   const len = top.getTotalLength ? Math.ceil(top.getTotalLength()) : 600;
   const dur = Math.max(280, Math.min(1100, len * 0.9));
   for (const n of [under, top]) {
+    if (!n) continue;
     n.style.setProperty('--len', len);
     n.style.animationDuration = `${dur}ms`;
     n.style.animationDelay = `${T}ms`;
@@ -176,6 +193,19 @@ function fillIn(group, tag, attrs, color, before) {
   return n;
 }
 
+// Letters sit on a dark outline, so they must be light to read: lift any dark colour towards white
+// until it is bright enough, keeping its hue.
+const inkCtx = document.createElement('canvas').getContext('2d');
+function bright(c) {
+  inkCtx.fillStyle = '#fff'; inkCtx.fillStyle = c;
+  const v = inkCtx.fillStyle; let r, g, b;
+  if (v[0] === '#') { r = parseInt(v.slice(1, 3), 16); g = parseInt(v.slice(3, 5), 16); b = parseInt(v.slice(5, 7), 16); }
+  else { [r, g, b] = (v.match(/[\d.]+/g) || [255, 255, 255]).map(Number); }
+  const lum = () => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  for (let i = 0; i < 20 && lum() < 0.74; i++) { r += (255 - r) * 0.15; g += (255 - g) * 0.15; b += (255 - b) * 0.15; }
+  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+}
+
 // Free writing: plain words anywhere on the screen, any size, typed out as you read.
 function drawWriting(s) {
   const text = String(s.text || s.label || '');
@@ -184,11 +214,12 @@ function drawWriting(s) {
   d.className = 'wr' + (s.bullet ? ' bullet' : '') + (s.pin ? ' pin' : '');
   const size = typeof s.size === 'number' ? Math.max(10, Math.min(200, s.size)) : ({ small: 15, medium: 21, large: 32, huge: 52 })[s.size] || 21;
   d.style.fontSize = size + 'px';
-  const hand = s.font ? s.font === 'handwriting' : (s.style || STYLE) === 'hand';
+  // Print lettering by default: it is far easier to read on a busy screen. Handwriting only when asked for.
+  const hand = s.font === 'handwriting';
   if (s.font && STACKS[s.font]) d.style.fontFamily = STACKS[s.font];
   else if (hand) d.style.fontFamily = HAND_FONT;
   if (hand) d.classList.add('hand');
-  if (s.color) { d.style.color = safeColor(s.color); d.style.setProperty('--c', safeColor(s.color)); }
+  if (s.color) { d.style.color = bright(safeColor(s.color)); d.style.setProperty('--c', safeColor(s.color)); }
   if (s.maxWidth) d.style.maxWidth = Math.max(80, s.maxWidth) + 'px';
   const span = document.createElement('span');
   span.textContent = text;
@@ -215,14 +246,16 @@ function drawWriting(s) {
 
 // A label for a mark: handwritten beside it in the hand look, a small pill in the clean look.
 function labelFor(group, x, y, text, color, hand) {
-  if (hand) drawWriting({ text, at: [x, y], size: 22, color, style: 'hand' });
+  if (hand) drawWriting({ text, at: [x, y], size: 20, color });
   else note(group, x, y, text, color);
 }
 
 function drawShape(s) {
   const color = safeColor(s.color);
   const hand = (s.style || STYLE) === 'hand';
-  const W = Math.max(1.5, Math.min(28, Number(s.width) || 4));
+  PEN = PENS[s.pen] ? s.pen : 'pen';
+  const W = Math.max(1.5, Math.min(28, Number(s.width) || PENS[PEN].w));
+  const R = rng(seedOf(...[].concat(s.center || [], s.region || [], s.from || [], s.to || [], [T])));
   const fill = fillOf(s.fill);
   if (s.type === 'writing' || s.type === 'text') {
     if (s.type === 'text' && !hand && s.at) { note(el('g', {}, layer), s.at[0], s.at[1], s.text || s.label || '', color); return; }
@@ -235,7 +268,7 @@ function drawShape(s) {
       if (!s.center) break;
       const r = Math.max(10, s.radius || 28);
       const [cx, cy] = s.center;
-      const d = hand ? handEllipse(cx, cy, r, r * 0.94) : 'M' + cx + ' ' + (cy - r) + ' A' + r + ' ' + r + ' 0 1 1 ' + (cx - 0.01) + ' ' + (cy - r);
+      const d = hand ? handEllipse(cx, cy, r, r * 0.94) + (s.loops >= 2 ? ' ' + handEllipse(cx + 2, cy + 1, r * 1.07, r * 0.9).replace(/^M/, 'L') : '') : 'M' + cx + ' ' + (cy - r) + ' A' + r + ' ' + r + ' 0 1 1 ' + (cx - 0.01) + ' ' + (cy - r);
       const top = stroke(g, 'path', { d }, color, W);
       if (fill) fillIn(g, 'circle', { cx, cy, r }, fill, g.firstChild);
       taken.push([cx - r, cy - r, r * 2, r * 2]);
@@ -262,15 +295,85 @@ function drawShape(s) {
     case 'arrow': case 'line': {
       if (!s.from || !s.to) break;
       const [x0, y0] = s.from, [x1, y1] = s.to;
-      stroke(g, 'path', { d: hand ? handLine(x0, y0, x1, y1) : 'M' + x0 + ' ' + y0 + ' L' + x1 + ' ' + y1 }, color, W);
+      // A bend makes it sweep in an arc. Hand-drawn arrows sweep a little by themselves, a different way each time.
+      const len = Math.hypot(x1 - x0, y1 - y0) || 1;
+      const bend = typeof s.bend === 'number' ? Math.max(-1, Math.min(1, s.bend)) * 0.5 : (hand && s.type === 'arrow' ? (R() < 0.5 ? -1 : 1) * (0.08 + R() * 0.14) : 0);
+      const qx = (x0 + x1) / 2 - (y1 - y0) / len * bend * len, qy = (y0 + y1) / 2 + (x1 - x0) / len * bend * len;
+      stroke(g, 'path', { d: bend ? 'M' + f1(x0) + ' ' + f1(y0) + ' Q' + f1(qx) + ' ' + f1(qy) + ' ' + f1(x1) + ' ' + f1(y1) : hand ? handLine(x0, y0, x1, y1) : 'M' + x0 + ' ' + y0 + ' L' + x1 + ' ' + y1 }, color, W);
       if (s.type === 'arrow') {
-        const ang = Math.atan2(y1 - y0, x1 - x0), L = 14 + W * 1.5, spread = 0.45;
+        const ang = bend ? Math.atan2(y1 - qy, x1 - qx) : Math.atan2(y1 - y0, x1 - x0), L = 12 + W * 2, spread = 0.45;
         const px = (da) => x1 - L * Math.cos(ang + da), py = (da) => y1 - L * Math.sin(ang + da);
         if (hand) { stroke(g, 'path', { d: handLine(px(spread), py(spread), x1, y1) }, color, W); stroke(g, 'path', { d: handLine(x1, y1, px(-spread), py(-spread)) }, color, W); }
         else stroke(g, 'path', { d: 'M' + px(spread) + ' ' + py(spread) + ' L' + x1 + ' ' + y1 + ' L' + px(-spread) + ' ' + py(-spread) }, color, W);
       }
       taken.push([x1 - 14, y1 - 14, 28, 28]); // keep the thing being pointed at clear
       anchor = [x0 - 20, y0 + (y0 > y1 ? GAP : -48)];
+      break;
+    }
+    // Dim the whole screen except one area.
+    case 'spotlight': {
+      if (!s.region) break;
+      const [x0, y0, x1, y1] = s.region, pad = 10;
+      for (const old of [...document.querySelectorAll('.spot')]) old.remove();
+      const d = document.createElement('div');
+      d.className = 'spot';
+      d.style.cssText = `left:${Math.min(x0, x1) - pad}px; top:${Math.min(y0, y1) - pad}px; width:${Math.abs(x1 - x0) + pad * 2}px; height:${Math.abs(y1 - y0) + pad * 2}px; animation-delay:${T}ms;`;
+      if (s.opacity) d.style.setProperty('--dim', Math.max(.2, Math.min(.9, Number(s.opacity))));
+      document.body.insertBefore(d, document.body.firstChild);
+      T += 420;
+      anchor = [Math.min(x0, x1), Math.max(y0, y1) + pad + GAP];
+      break;
+    }
+    // Under a word or a row: straight, wavy or doubled.
+    case 'underline': {
+      let a = s.from, b = s.to;
+      if (!a && s.region) { const [x0, y0, x1, y1] = s.region; a = [Math.min(x0, x1), Math.max(y0, y1) + 4]; b = [Math.max(x0, x1), Math.max(y0, y1) + 4]; }
+      if (!a || !b) break;
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      if (s.wavy) {
+        const n = Math.max(6, Math.round(len / 9)), pts = [];
+        for (let i = 0; i <= n; i++) { const t = i / n; pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t + Math.sin(i * 1.6) * 3.2]); }
+        stroke(g, 'path', { d: smooth(pts) }, color, W);
+      } else {
+        stroke(g, 'path', { d: hand ? handLine(a[0], a[1], b[0], b[1]) : 'M' + a[0] + ' ' + a[1] + ' L' + b[0] + ' ' + b[1] }, color, W);
+        if (s.loops >= 2) stroke(g, 'path', { d: handLine(b[0] - len * 0.06, b[1] + W + 4, a[0] + len * 0.1, a[1] + W + 5) }, color, W);
+      }
+      anchor = [a[0], a[1] + GAP + 4];
+      break;
+    }
+    // A brace along one side of a group of things.
+    case 'bracket': {
+      if (!s.region) break;
+      const [x0, y0, x1, y1] = s.region;
+      const L = Math.min(x0, x1), Rr = Math.max(x0, x1), Tp = Math.min(y0, y1), B = Math.max(y0, y1), k = 12;
+      const side = s.side || 'left';
+      let d;
+      if (side === 'left' || side === 'right') {
+        const x = side === 'left' ? L - 8 : Rr + 8, o = side === 'left' ? -1 : 1, m = (Tp + B) / 2;
+        d = `M${x - o * k} ${Tp} Q${x} ${Tp} ${x} ${Tp + k} L${x} ${m - k} Q${x} ${m} ${x + o * k} ${m} Q${x} ${m} ${x} ${m + k} L${x} ${B - k} Q${x} ${B} ${x - o * k} ${B}`;
+        anchor = [side === 'left' ? x - 220 : x + k + GAP, m - 16];
+      } else {
+        const y = side === 'top' ? Tp - 8 : B + 8, o = side === 'top' ? -1 : 1, m = (L + Rr) / 2;
+        d = `M${L} ${y - o * k} Q${L} ${y} ${L + k} ${y} L${m - k} ${y} Q${m} ${y} ${m} ${y + o * k} Q${m} ${y} ${m + k} ${y} L${Rr - k} ${y} Q${Rr} ${y} ${Rr} ${y - o * k}`;
+        anchor = [m - 60, side === 'top' ? y - 52 : y + k + GAP];
+      }
+      stroke(g, 'path', { d }, color, W);
+      break;
+    }
+    // Small stamps: a tick, a cross, a star.
+    case 'check': case 'cross': case 'star': {
+      if (!s.center) break;
+      const [cx, cy] = s.center, r = Math.max(8, s.radius || 16), j = () => (R() - 0.5) * r * 0.12;
+      if (s.type === 'check') stroke(g, 'path', { d: smooth([[cx - r + j(), cy + j()], [cx - r * 0.3 + j(), cy + r * 0.7], [cx - r * 0.25, cy + r * 0.72], [cx + r + j(), cy - r * 0.85 + j()]]) }, color, W);
+      else if (s.type === 'cross') { stroke(g, 'path', { d: handLine(cx - r, cy - r, cx + r, cy + r) }, color, W); stroke(g, 'path', { d: handLine(cx + r, cy - r, cx - r, cy + r) }, color, W); }
+      else {
+        const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; pts.push([cx + Math.cos(a) * rr + j(), cy + Math.sin(a) * rr + j()]); }
+        const d = 'M' + pts.map((p) => f1(p[0]) + ' ' + f1(p[1])).join(' L') + ' Z';
+        stroke(g, 'path', { d }, color, W);
+        if (fill) fillIn(g, 'path', { d }, fill, g.firstChild);
+      }
+      taken.push([cx - r, cy - r, r * 2, r * 2]);
+      anchor = [cx + r + GAP, cy - 16];
       break;
     }
     // A stroke through points: straight segments, or a flowing curve with smooth: true.
@@ -315,6 +418,7 @@ function drawShape(s) {
 // ---------- cards ----------
 // A titled block of rows, for a schedule, list or plan. The frame settles in, the accent line is
 // ruled across the top, then the title and each row are written in turn. Built with textContent only.
+const isCard = (s) => s.type === 'card' || s.type === 'timer' || s.type === 'showcase';
 function drawCard(s) {
   const id = String(s.id || s.title || 'card').toLowerCase();
   for (const old of [...document.querySelectorAll('.card')]) if (old.dataset.id === id) old.remove();
@@ -322,55 +426,161 @@ function drawCard(s) {
   card.className = 'card';
   card.dataset.id = id;
   if (s.color) card.style.setProperty('--c', safeColor(s.color));
+  // Restyling: any background, lettering colour, font and text size the user asks for.
+  if (s.background) card.style.setProperty('--glass', `linear-gradient(145deg, rgba(255, 255, 255, .18), rgba(255, 255, 255, .04) 45%, rgba(255, 255, 255, .02)), ${safeColor(s.background)}`);
+  if (s.textColor) { card.style.color = safeColor(s.textColor); card.style.textShadow = 'none'; }
+  if (s.font && STACKS[s.font]) card.style.fontFamily = STACKS[s.font];
+  const scale = ({ small: .88, medium: 1, large: 1.25, huge: 1.6 })[s.size];
+  if (scale) card.style.zoom = scale;
   card.style.setProperty('--d', `${T}ms`);
+  // Once it has arrived, hand its look back to plain styles so fading and hover can take over.
+  card.addEventListener('animationend', (e) => { if (e.animationName === 'glass-in') { card.style.animation = 'none'; card.style.opacity = 1; } });
+  if (s.timer) card.classList.add('timer');
   let at = T + 260; // when the next line of writing starts
   const add = (tag, cls, text, parent = card) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; parent.appendChild(n); return n; };
   const written = (n, len) => { const dur = Math.max(260, len * 1000 / CPS); n.classList.add('write'); n.style.setProperty('--d', `${at}ms`); n.style.setProperty('--dur', `${dur}ms`); at += dur + 60; };
 
   // The card can be grabbed anywhere and dragged, minimised to its title, or closed.
-  let dragging = null;
-  card.addEventListener('mouseenter', () => window.halo.send('overlay-hit', true));
-  card.addEventListener('mouseleave', () => { if (!dragging) window.halo.send('overlay-hit', false); });
-  card.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || e.target.closest('button')) return;
+  let dragging = null, sizing = null;
+  const Z = () => parseFloat(card.style.zoom) || 1; // positions on a scaled card are in its own scaled units
+  const lift = () => {
     const r = card.getBoundingClientRect();
-    // Lift it out of the stack so it can go anywhere.
-    if (!card.classList.contains('placed')) { card.classList.add('placed'); card.style.left = `${r.left}px`; card.style.top = `${r.top}px`; document.body.appendChild(card); }
+    if (!card.classList.contains('placed')) { card.classList.add('placed'); card.style.left = `${r.left / Z()}px`; card.style.top = `${r.top / Z()}px`; document.body.appendChild(card); }
     card.style.animation = 'none'; card.style.opacity = 1;
+    return r;
+  };
+  card.addEventListener('mouseenter', () => window.halo.send('overlay-hit', true));
+  card.addEventListener('mouseleave', () => { if (!dragging && !sizing) window.halo.send('overlay-hit', false); });
+  card.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button, .tick, .time, .stage, .dots')) return;
+    const r = lift(); // out of the stack, so it can go anywhere
+    const grip = e.target.closest('.grip, .edge');
+    if (grip) { // resizing: the corner scales the whole panel, the right edge changes its width
+      sizing = { corner: grip.classList.contains('grip'), x: e.clientX, y: e.clientY, z: Z(), w: r.width / Z(), vw: r.width };
+      card.classList.add('sizing'); card.setPointerCapture(e.pointerId); e.preventDefault(); return;
+    }
     dragging = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     card.classList.add('dragging');
     card.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
   card.addEventListener('pointermove', (e) => {
+    if (sizing) {
+      if (sizing.corner) {
+        const r0 = card.getBoundingClientRect(), z0 = Z();
+        const z = Math.max(0.6, Math.min(3, sizing.z * (sizing.vw + (e.clientX - sizing.x)) / sizing.vw));
+        card.style.zoom = z;
+        card.style.left = `${r0.left / z}px`; card.style.top = `${r0.top / z}px`; // keep the top-left corner where it is
+      } else {
+        card.style.maxWidth = 'none';
+        card.style.width = `${Math.max(200, Math.min(1400, sizing.w + (e.clientX - sizing.x) / Z()))}px`;
+      }
+      return;
+    }
     if (!dragging) return;
     const r = card.getBoundingClientRect();
-    card.style.left = `${Math.max(4, Math.min(window.innerWidth - r.width - 4, e.clientX - dragging.dx))}px`;
-    card.style.top = `${Math.max(4, Math.min(window.innerHeight - 40, e.clientY - dragging.dy))}px`;
+    card.style.left = `${Math.max(4, Math.min(window.innerWidth - r.width - 4, e.clientX - dragging.dx)) / Z()}px`;
+    card.style.top = `${Math.max(4, Math.min(window.innerHeight - 40, e.clientY - dragging.dy)) / Z()}px`;
   });
   const drop = (e) => {
-    if (!dragging) return;
-    dragging = null; card.classList.remove('dragging'); taken = reserved();
+    if (!dragging && !sizing) return;
+    dragging = null; sizing = null; card.classList.remove('dragging', 'sizing'); taken = reserved();
     try { card.releasePointerCapture(e.pointerId); } catch {}
     if (!card.matches(':hover')) window.halo.send('overlay-hit', false);
   };
   card.addEventListener('pointerup', drop);
   card.addEventListener('pointercancel', drop);
+  add('div', 'edge').title = 'Drag to change width';
+  add('div', 'grip').title = 'Drag to resize';
+  // A row of small line icons that only shows while the pointer is on the card.
   const tools = add('div', 'tools');
-  const mini = add('button', 'mini', '–', tools);
-  mini.title = 'Minimise'; mini.setAttribute('aria-label', 'Minimise this card');
-  mini.addEventListener('click', () => { const on = card.classList.toggle('min'); mini.textContent = on ? '+' : '–'; mini.title = on ? 'Expand' : 'Minimise'; setTimeout(() => { taken = reserved(); }, 320); });
-  const x = add('button', 'close', '×', tools);
-  x.title = 'Close';
-  x.setAttribute('aria-label', 'Close this card');
+  const tool = (cls, label, path) => {
+    const b = add('button', cls, null, tools);
+    b.title = label; b.setAttribute('aria-label', label);
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    const p = document.createElementNS(NS, 'path'); p.setAttribute('d', path); svg.appendChild(p); b.appendChild(svg);
+    return b;
+  };
+  const pin = tool('pin', 'Pin (keep through Clear)', 'M6 2.5h4l-.6 4 2.1 2.2H4.5L6.6 6.5zM8 8.7V14');
+  if (s.pin) card.classList.add('pinned');
+  pin.addEventListener('click', () => { const on = card.classList.toggle('pinned'); pin.title = on ? 'Unpin' : 'Pin (keep through Clear)'; });
+  // See-through: each click steps 100% → 75% → 50% → 30% and back.
+  const LEVELS = [1, .75, .5, .3];
+  let level = Math.max(0, LEVELS.indexOf(Number(s.opacity)));
+  const fade = tool('fade', 'See-through', 'M8 2.5a5.5 5.5 0 1 0 0 11zM8 2.5a5.5 5.5 0 0 1 0 11');
+  const setLevel = () => { card.style.setProperty('--o', LEVELS[level]); };
+  if (s.opacity) { card.style.setProperty('--o', Math.max(.15, Math.min(1, Number(s.opacity) || 1))); }
+  fade.addEventListener('click', () => { level = (level + 1) % LEVELS.length; setLevel(); });
+  const copy = tool('copy', 'Copy text', 'M5.5 5.5h7v8h-7zM3.5 10.5v-8h7');
+  copy.addEventListener('click', () => {
+    const rows = [...card.querySelectorAll('h2, h3, .row, .time')].map((n) => {
+      const box = n.querySelector && n.querySelector('.box');
+      const t = [...n.childNodes].map((c) => c.textContent).filter(Boolean).join(n.classList.contains('row') ? '  ' : '').trim();
+      return box ? `[${box.classList.contains('done') ? 'x' : ' '}] ${t}` : t;
+    });
+    window.halo.send('copy-text', rows.join('\n'));
+    copy.classList.add('ok'); setTimeout(() => copy.classList.remove('ok'), 900);
+  });
+  const mini = tool('mini', 'Minimise', 'M3.5 8h9');
+  mini.addEventListener('click', () => { const on = card.classList.toggle('min'); mini.title = on ? 'Expand' : 'Minimise'; setTimeout(() => { taken = reserved(); }, 320); });
+  const x = tool('close', 'Close', 'M4 4l8 8M12 4l-8 8');
   x.addEventListener('click', () => {
     card.classList.add('closing');
-    setTimeout(() => { card.remove(); taken = reserved(); window.halo.send('card-closed', document.querySelectorAll('.card').length); }, 180);
+    setTimeout(() => { clearInterval(card._tick); card.remove(); taken = reserved(); window.halo.send('card-closed', document.querySelectorAll('.card').length); }, 180);
   });
-  const title = s.title || 'Note';
+  const title = s.title || (s.timer ? ({ countdown: 'Timer', stopwatch: 'Stopwatch', clock: 'Clock' })[s.timer] : 'Note');
   written(add('h2', '', title), title.length);
   const bodyEl = add('div', 'body');
   const inner = add('div', 'inner', null, bodyEl);
+  if (s.slides && s.slides.length) {
+    // One picture at a time with its caption; arrows, dots or a click on the picture move on.
+    card.classList.add('show');
+    const stage = add('div', 'stage', null, inner), img = document.createElement('img'); stage.appendChild(img);
+    const cap = add('div', 'cap', '', inner), nav = add('div', 'nav', null, inner);
+    const arrow = (d) => { const b = add('button', '', null, nav); const v = document.createElementNS(NS, 'svg'); v.setAttribute('viewBox', '0 0 16 16'); const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); v.appendChild(p); b.appendChild(v); return b; };
+    const prev = arrow('M10 3.5L5.5 8l4.5 4.5'); prev.title = 'Previous';
+    const dots = add('div', 'dots', null, nav);
+    const next = arrow('M6 3.5L10.5 8 6 12.5'); next.title = 'Next';
+    let i = 0, auto = null;
+    const go = (n) => {
+      i = (n + s.slides.length) % s.slides.length;
+      img.classList.remove('in');
+      setTimeout(() => { img.src = s.slides[i].src; img.onload = () => img.classList.add('in'); cap.textContent = s.slides[i].caption || ''; }, 140);
+      [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i));
+    };
+    s.slides.forEach((_, k) => { const d = add('i', '', null, dots); d.addEventListener('click', () => { clearInterval(auto); go(k); }); });
+    prev.addEventListener('click', () => { clearInterval(auto); go(i - 1); });
+    next.addEventListener('click', () => { clearInterval(auto); go(i + 1); });
+    img.addEventListener('click', () => { clearInterval(auto); go(i + 1); });
+    if (s.slides.length < 2) nav.style.display = 'none';
+    go(0);
+    if (s.autoplay > 0 && s.slides.length > 1) { auto = setInterval(() => { if (!card.isConnected) return clearInterval(auto); if (!card.matches(':hover')) go(i + 1); }, Math.max(2, s.autoplay) * 1000); }
+  }
+  if (s.timer) {
+    // A live readout. Click it to pause or resume (a finished countdown restarts).
+    const time = add('div', 'time', '', inner);
+    const total = Math.max(1, Number(s.seconds) || 300);
+    let elapsed = 0, last = Date.now(), paused = false, done = false;
+    const two = (n) => String(Math.floor(n)).padStart(2, '0');
+    const fmt = (sec) => (sec >= 3600 ? `${Math.floor(sec / 3600)}:${two((sec % 3600) / 60)}:${two(sec % 60)}` : `${two(sec / 60)}:${two(sec % 60)}`);
+    const show = () => {
+      if (s.timer === 'clock') { time.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }); return; }
+      const now = Date.now(); if (!paused && !done) elapsed += (now - last) / 1000; last = now;
+      if (s.timer === 'stopwatch') { time.textContent = fmt(elapsed); return; }
+      const left = Math.max(0, total - elapsed);
+      time.textContent = fmt(Math.ceil(left));
+      card.style.setProperty('--p', Math.min(1, elapsed / total));
+      if (left <= 0 && !done) { done = true; card.classList.add('rang'); }
+    };
+    if (s.timer === 'countdown') add('div', 'bar', null, inner);
+    time.addEventListener('click', () => {
+      if (s.timer === 'clock') return;
+      if (done) { done = false; elapsed = 0; card.classList.remove('rang'); } else paused = !paused;
+      last = Date.now(); card.classList.toggle('paused', paused); show();
+    });
+    show(); card._tick = setInterval(() => { if (!card.isConnected) return clearInterval(card._tick); show(); }, 250);
+  }
   for (const raw of s.lines || []) {
     const line = String(raw).trim();
     if (!line) continue;
@@ -378,7 +588,11 @@ function drawCard(s) {
     const row = add('div', 'row', null, inner);
     const check = line.match(/^\[( |x|X)\]\s*(.*)$/);
     const cut = line.indexOf(' | ');
-    if (check) { add('span', 'box' + (check[1] === ' ' ? '' : ' done'), null, row); add('span', check[1] === ' ' ? '' : 'done-text', check[2], row); }
+    if (check) {
+      const box = add('span', 'box' + (check[1] === ' ' ? '' : ' done'), null, row), label = add('span', check[1] === ' ' ? '' : 'done-text', check[2], row);
+      row.classList.add('tick');
+      row.addEventListener('click', () => { const on = box.classList.toggle('done'); label.classList.toggle('done-text', on); });
+    }
     else if (cut > 0) { add('span', 'key', line.slice(0, cut), row); add('span', '', line.slice(cut + 3), row); }
     else add('span', '', line.replace(/^[-*•]\s+/, ''), row);
     written(row, line.length);
@@ -389,8 +603,8 @@ function drawCard(s) {
     document.body.appendChild(card);
     const r = card.getBoundingClientRect();
     const [x, y] = fit(s.at[0], s.at[1], r.width, r.height);
-    card.style.left = `${x}px`;
-    card.style.top = `${y}px`;
+    card.style.left = `${x / Z()}px`;
+    card.style.top = `${y / Z()}px`;
   } else {
     cardsEl.appendChild(card); // the column at the top right stacks cards with an even gap
     const r = card.getBoundingClientRect();
@@ -398,12 +612,12 @@ function drawCard(s) {
   }
   T += 320;
 }
-function clearCards() { for (const c of [...document.querySelectorAll('.card, .wr')]) c.remove(); }
+function clearCards() { for (const c of [...document.querySelectorAll('.card:not(.pinned), .wr')]) { clearInterval(c._tick); c.remove(); } }
 
 function clear(keepCards = false) {
   clearTimeout(fadeTimer);
   layer.replaceChildren();
-  for (const w of [...document.querySelectorAll('.wr:not(.pin)')]) w.remove();
+  for (const w of [...document.querySelectorAll('.wr:not(.pin), .spot')]) w.remove();
   if (!keepCards) clearCards();
   taken = reserved();
 }
@@ -413,8 +627,8 @@ function draw({ shapes = [], replace = true, duration = 0 }) {
   else if (!taken.length) taken = reserved();
   T = 0;
   // Cards first, so notes and labels are placed around them rather than under them.
-  const ordered = [...shapes.filter((s) => s.type === 'card'), ...shapes.filter((s) => s.type !== 'card')];
-  for (const s of ordered) { try { if (s.type === 'card') drawCard(s); else drawShape(s); } catch (e) { console.error(e); } }
+  const ordered = [...shapes.filter(isCard), ...shapes.filter((s) => !isCard(s))];
+  for (const s of ordered) { try { if (isCard(s)) drawCard(s); else drawShape(s); } catch (e) { console.error(e); } }
   if (duration > 0) {
     clearTimeout(fadeTimer);
     fadeTimer = setTimeout(() => {
@@ -435,9 +649,11 @@ const sayEl = document.getElementById('say');
 let CPS = 34;                 // characters per second for everything that is written out
 let sayTimer = null, typeTimer = null, streaming = false;
 let sayFull = '', sayShown = 0, hideWhenDone = false;
-let talking = false;          // the user is speaking: replies stay hidden and wait
+let talking = false;          // the user is speaking (their words are never shown; Halo's reply stays put)
 let replySeconds = null;       // null = long enough to read; 0 = stay until the next request; else seconds
-const lingerMs = () => (replySeconds === 0 ? Infinity : replySeconds > 0 ? replySeconds * 1000 : Math.max(6000, sayFull.length * 60));
+// Long enough to read (about 4 words a second, plus a moment), never left up for good.
+// "Until the next request" (0) still clears after a minute and a half if nothing else happens.
+const lingerMs = () => (replySeconds === 0 ? 90000 : replySeconds > 0 ? Math.min(replySeconds * 1000, 120000) : Math.max(5000, Math.min(30000, 2500 + sayFull.length * 55)));
 
 function hideSay() {
   clearTimeout(sayTimer); clearInterval(typeTimer); typeTimer = null;
@@ -463,7 +679,6 @@ function typeOn() {
   if (typeTimer) return;
   const tick = 30;
   typeTimer = setInterval(() => {
-    if (talking) return; // hold the reply until they have finished speaking
     if (sayShown < sayFull.length) {
       sayShown = Math.min(sayFull.length, sayShown + Math.max(1, Math.round(CPS * tick / 1000)));
       // Finish the word rather than stopping mid-letter-pair on a space.
@@ -472,7 +687,7 @@ function typeOn() {
     }
     if (streaming) return; // more words may still be coming
     clearInterval(typeTimer); typeTimer = null;
-    if (hideWhenDone) { hideWhenDone = false; clearTimeout(sayTimer); if (isFinite(lingerMs())) sayTimer = setTimeout(hideSay, lingerMs()); }
+    if (hideWhenDone) { hideWhenDone = false; clearTimeout(sayTimer); sayTimer = setTimeout(hideSay, lingerMs()); }
   }, tick);
 }
 

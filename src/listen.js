@@ -65,8 +65,15 @@ function judge(raw, state, cfg) {
   // People often lead in with a reaction ("Sweet. Can you draw a boat?"), so look at each sentence.
   const sentences = text.split(/(?<=[.!?…])\s+/).map((s) => s.trim()).filter(Boolean);
   const any = (rx, min = 1) => sentences.some((s) => rx.test(s) && s.split(/\s+/).length >= min);
-  const isCommand = any(RX.command, 2);
-  const isRequest = any(RX.request) || any(RX.askingIt);
+  // The ask is often not the first thing said ("On the MACD where it's crossing, I want you to circle…"),
+  // so also look at each clause, and for a direct "can you / I want you to" anywhere.
+  const reported = /\b(?:he|she|they|someone|somebody|mom|dad|bro) (?:said|says|told|asked|was like|goes)\b/i.test(text);
+  const clauses = text.split(/[,;:]\s+|(?<=[.!?…])\s+|\s+(?:and then|and|so|then|but|because)\s+/i).map((c) => c.trim()).filter(Boolean);
+  const anyClause = (rx, min = 1) => clauses.some((c) => rx.test(c) && c.split(/\s+/).length >= min);
+  const grounded = RX.deictic.test(text) || RX.computerWords.test(text) || state.msSinceInteraction < 90000 || state.drawingsVisible;
+  const directAsk = /\b(?:(?:can|could|would|will) you|i(?:'d| would) like you to|i (?:want|need) you to|i (?:wanted|was asking) you to)\b/i.test(text) && !RX.otherPerson.test(text);
+  const isCommand = any(RX.command, 2) || (!reported && grounded && anyClause(RX.command, 3));
+  const isRequest = any(RX.request) || any(RX.askingIt) || (!reported && (directAsk || anyClause(RX.askingIt)));
   const isQuestion = any(RX.screenQuestion);
   const recent = state.msSinceInteraction < (cfg.followUpSeconds || 20) * 1000;
   const answering0 = state.assistantAskedQuestion && state.msSinceAssistantSpoke < 45000;

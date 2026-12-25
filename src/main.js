@@ -1,5 +1,5 @@
 // Main process: windows, hotkeys, and the loop that turns a request into actions.
-const { app, BrowserWindow, globalShortcut, ipcMain, protocol, net, screen, session, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, protocol, net, screen, session, Tray, Menu, nativeImage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
@@ -84,7 +84,7 @@ function toOverlay(m) {
   if (!overlay || overlay.isDestroyed()) return;
   if (m.op === 'draw' && run) run.drawn = `${run.drawn || ''} ${(m.shapes || []).map((s) => [s.title, s.text, s.label, ...(s.lines || [])].filter(Boolean).join(' ')).join(' ')}`;
   if (m.op === 'draw') drawingsVisible = true;
-  if (m.op === 'draw' && (m.shapes || []).some((s) => s.type === 'card' || s.pin)) cardsUp = true;
+  if (m.op === 'draw' && (m.shapes || []).some((s) => s.type === 'card' || s.type === 'timer' || s.type === 'showcase' || s.pin)) cardsUp = true;
   if (m.op === 'clear') drawingsVisible = false;
   if (m.op === 'draw' || m.op === 'say' || (m.op === 'glow' && m.on) || (m.op === 'status' && m.text)) overlayDirty = true;
   overlay.webContents.send('overlay', m);
@@ -370,6 +370,8 @@ const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|do it|approved?|confirm)\b
 const NO = /^(no|nope|don'?t|stop|cancel|deny|denied|never ?mind)\b/i;
 
 // Open mic: gather what is going on right now and let listen.js weigh it.
+const ACK = /^(?:ok(?:ay)?|k|got it|gotcha|i see|cool|nice|sweet|great|perfect|awesome|good|alright|all right|right|sure|yep|yeah|yup|thanks|thank you|thanks halo|makes sense|understood|sounds good|that'?s (?:fine|good|great|it|all))(?:[,.!\s]+(?:ok(?:ay)?|cool|thanks|thank you|got it|halo))*$/i;
+let lastIgnored = null, ignoredTimer = null;
 let heardWithoutName = false;
 let heldByCard = false;
 function listenState() {
@@ -445,6 +447,12 @@ function startRun(text, source) {
       const marked = source === 'voice' && heardWithoutName ? `[heard] ${text}` : text;
       heardWithoutName = false;
       const res = await b.send(marked, { signal: ac.signal });
+      // Keep a record of what each request used, so usage can be looked at later (usage.jsonl in the settings folder).
+      if (res && res.usage) {
+        const u = res.usage, row = { at: new Date().toISOString(), in: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0, out: u.output_tokens || 0, steps: u.turns, notionalUsd: u.cost };
+        toPanel({ type: 'usage', ...row });
+        try { fs.appendFileSync(path.join(app.getPath('userData'), 'usage.jsonl'), JSON.stringify(row) + '\n'); } catch {}
+      }
       if (res && res.text && !state.notForMe && !ac.signal.aborted) toPanel({ type: 'speak', text: res.text });
       state.reply = res && res.text;
       if (res && res.text) { lastAssistantSpoke = Date.now(); assistantAskedQuestion = /\?\s*$/.test(res.text.trim()); }
@@ -549,6 +557,7 @@ function registerIpc() {
     // A drag in progress keeps hold of the mouse even if the pointer outruns the card.
     heldByCard = !!over && !driving;
   });
+  ipcMain.on('copy-text', (_e, t) => { if (typeof t === 'string' && t.length < 20000) clipboard.writeText(t); });
   ipcMain.on('card-closed', (_e, remaining) => {
     heldByCard = false;
     overlay.setIgnoreMouseEvents(true, { forward: true });
@@ -580,8 +589,24 @@ function registerIpc() {
     }
     // Being mid-conversation makes a real request or question easier to accept (the judge counts it),
     // but it never lets plain talk through.
+    // "Halo, that was for you" sends what was just set aside.
+    if (verdict.addressed && lastIgnored && now - lastIgnored.at < 60000 && /^(?:that was (?:for|to) you|that one was for you|i was (?:talking|speaking) to you|yes,? (?:that|you)|do that|go ahead(?: with that)?|did you (?:just )?hear (?:that|me|my last request)|you missed (?:that|it|what i said))\b/i.test(bare)) {
+      const t = lastIgnored.text; lastIgnored = null; lastVoiceCommand = now; clearTimeout(ignoredTimer);
+      return handleUserText(t, 'voice');
+    }
+    if (verdict.addressed) lastIgnored = null;
     if (verdict.addressed) { lastVoiceCommand = now; heardWithoutName = !verdict.reasons.some((r) => /said its name|answering a confirmation|stop word/.test(r)); handleUserText(verdict.text, 'voice'); }
-    else toPanel({ type: 'ignored', text: m.text, score: verdict.score, reasons: verdict.reasons });
+    else {
+      // "Okay", "got it", "thanks": they have read the reply, so take it down.
+      if (!run && ACK.test(bare) && now - lastAssistantSpoke < 120000) toOverlay({ op: 'unsay' });
+      toPanel({ type: 'ignored', text: m.text, score: verdict.score, reasons: verdict.reasons });
+      // Anything of length that was set aside is kept for a minute, and a quiet note says so. Their words are not shown.
+      if (!run && bare.split(/\s+/).length >= 5 && !ACK.test(bare)) {
+        lastIgnored = { text: m.text, at: now };
+        toOverlay({ op: 'status', text: `Not for me? Say "${cfg().name}, that was for you"` });
+        clearTimeout(ignoredTimer); ignoredTimer = setTimeout(() => { if (!run) toOverlay({ op: 'status', text: '' }); }, 6000);
+      }
+    }
   });
   ipcMain.on('stop', () => stopRun('stopped'));
   ipcMain.on('quit', () => shutDown());
